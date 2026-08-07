@@ -1,419 +1,452 @@
+<div align="center">
+
 # Hiresense Backend
 
-AWS Bedrock 기반 맞춤형 AI 면접 및 자동 채점 채용 플랫폼의 Spring Boot 백엔드입니다.
+### Spring Boot API for AI Interview · Auto Scoring · Ranking
 
-서버리스 MVP에서 출발한 프로젝트를 Spring Boot + MySQL 구조로 재설계하며, 면접 세션의 데이터 정합성, AI 채점 지연 시간, 랭킹 조회 성능, JWT 보안 한계를 개선하는 데 집중했습니다.
+[![Java](https://img.shields.io/badge/Java-17-ED8B00?style=flat-square&logo=openjdk&logoColor=white)](https://openjdk.org/)
+[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5.6-6DB33F?style=flat-square&logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
+[![MySQL](https://img.shields.io/badge/MySQL-8-4479A1?style=flat-square&logo=mysql&logoColor=white)](https://www.mysql.com/)
+[![Redis](https://img.shields.io/badge/Redis-DC382D?style=flat-square&logo=redis&logoColor=white)](https://redis.io/)
+[![AWS Bedrock](https://img.shields.io/badge/AWS%20Bedrock-Claude%203%20Haiku-FF9900?style=flat-square&logo=amazonwebservices&logoColor=white)](https://aws.amazon.com/bedrock/)
+[![Gradle](https://img.shields.io/badge/Gradle-8.14-02303A?style=flat-square&logo=gradle&logoColor=white)](https://gradle.org/)
+[![JWT](https://img.shields.io/badge/Auth-JWT%20%2B%20Redis-000000?style=flat-square)](#4-jwt--redis-인증-보안)
 
-## 목차
+<br />
+
+서버리스 MVP의 한계를 Spring Boot + MySQL로 재설계하며  
+**데이터 정합성 · AI 채점 지연 · 랭킹 성능 · JWT 보안**에 집중했습니다.
+
+<br />
+
+[전체 프로젝트](../README.md) · [Mobile](../hiresense-mobile-dev/README.md) · [Swagger](http://localhost:8000/swagger-ui/index.html)
+
+</div>
+
+---
+
+## Table of Contents
 
 - [Portfolio Summary](#portfolio-summary)
-- [주요 기능](#주요-기능)
-- [기술 스택](#기술-스택)
-- [프로젝트 구조](#프로젝트-구조)
-- [아키텍처](#아키텍처)
-- [도메인 흐름](#도메인-흐름)
-- [API 명세](#api-명세)
-- [로컬 실행](#로컬-실행)
-- [환경 변수](#환경-변수)
-- [테스트](#테스트)
-- [운영 배포](#운영-배포)
-- [관련 프로젝트](#관련-프로젝트)
+- [Features](#features)
+- [Tech Stack](#tech-stack)
+- [Architecture](#architecture)
+- [Project Structure](#project-structure)
+- [Domain Flow](#domain-flow)
+- [API](#api)
+- [Local Run](#local-run)
+- [Environment](#environment)
+- [Tests](#tests)
+- [Production](#production)
 
 ---
 
 ## Portfolio Summary
 
+서버리스 MVP → RDB 전환 과정에서 실제로 맞닥뜨린 문제와 해결·검증입니다.
+
 ### 1. Serverless MVP 한계 개선
 
-**문제**
-- DynamoDB 기반 MVP에서는 이력서, 질문, 답변, 점수처럼 여러 데이터가 함께 변경되는 흐름에서 트랜잭션 관리가 어려웠습니다.
-- 랭킹, 복합 필터링처럼 정렬과 조건 조회가 필요한 기능에서 Scan 기반 처리가 늘어났습니다.
+<table>
+<tr>
+<td width="33%" valign="top">
 
-**해결**
-- Spring Boot + MySQL(RDS) 기반으로 전환하고, 면접 세션·답변·점수의 관계를 RDB 모델로 재설계했습니다.
-- `@Transactional`을 적용해 세션 단위 저장 흐름의 원자성을 확보했습니다.
+**Problem**
 
-**검증**
-- 50명 채점 결과 저장 테스트에서 데이터 유실과 중복이 발생하지 않음을 검증했습니다.
-- 동일 세션 중복 채점은 DB Unique 제약으로 차단됩니다.
+- DynamoDB에서 이력서·질문·답변·점수가 함께 바뀌는 흐름의 트랜잭션 관리가 어려움
+- 랭킹·복합 필터링에서 Scan 기반 처리 증가
+
+</td>
+<td width="33%" valign="top">
+
+**Solution**
+
+- Spring Boot + MySQL(RDS)로 RDB 모델 재설계
+- `@Transactional`로 세션 단위 원자성 확보
+
+</td>
+<td width="33%" valign="top">
+
+**Validation**
+
+- 50명 채점 저장 — 유실·중복 없음
+- 동일 세션 중복 채점 → Unique 제약 차단
+
+</td>
+</tr>
+</table>
 
 ### 2. 비동기 AI 채점 파이프라인
 
-**문제**
-- AWS Bedrock 기반 AI 채점은 수 초의 지연 시간이 발생해, 동기 처리 시 사용자가 면접 종료 응답을 오래 기다려야 했습니다.
-- `@Async` 적용 시 기존 영속성 컨텍스트가 다른 스레드로 전파되지 않아 `LazyInitializationException` 위험이 있었습니다.
+<table>
+<tr>
+<td width="33%" valign="top">
 
-**해결**
-- 면접 종료 API는 답변 저장과 세션 상태 변경 후 즉시 응답합니다.
-- 비동기 채점 메서드에는 엔티티가 아니라 `sessionId`, `jobPostingId`, `applicantEmail`만 전달합니다.
-- 비동기 스레드 내부에서 새 트랜잭션으로 필요한 엔티티를 재조회합니다.
-- 답변 저장 트랜잭션이 커밋된 뒤 채점이 시작되도록 `afterCommit` 시점에 비동기 작업을 등록했습니다.
-- 면접 상태를 `IN_PROGRESS → COMPLETED → SCORING → SCORED / SCORING_FAILED`로 분리했습니다.
+**Problem**
 
-**검증**
-- 시뮬레이션 테스트 기준, 동기 채점 응답 약 6초를 비동기 응답 수 ms 수준으로 단축했습니다.
-- 채점 실패 시 세션 상태를 `SCORING_FAILED`로 남겨 클라이언트가 조회 가능한 상태를 유지합니다.
+- Bedrock 채점 수 초 지연 → 동기 처리 시 면접 종료 응답이 느림
+- `@Async` 시 영속성 컨텍스트 미전파 → `LazyInitializationException` 위험
+
+</td>
+<td width="33%" valign="top">
+
+**Solution**
+
+- 종료 API는 저장·상태 변경 후 **즉시 응답**
+- 비동기에는 ID만 전달, 스레드 내 재조회
+- `afterCommit` 이후 채점 시작
+- 상태: `IN_PROGRESS → COMPLETED → SCORING → SCORED / SCORING_FAILED`
+
+</td>
+<td width="33%" valign="top">
+
+**Validation**
+
+- 동기 ~6초 → 비동기 **수 ms** 응답
+- 실패 시 `SCORING_FAILED`로 클라이언트 조회 가능
+
+</td>
+</tr>
+</table>
 
 ### 3. N+1 및 랭킹 조회 최적화
 
-**문제**
-- 면접 세션 목록 조회 시 `JobPosting`, `Resume` 연관관계로 인해 N+1 쿼리 문제가 발생할 수 있었습니다.
-- 랭킹 조회에서 매번 여러 테이블을 조인하면 데이터 증가 시 병목이 커질 수 있었습니다.
+<table>
+<tr>
+<td width="33%" valign="top">
 
-**해결**
-- `@EntityGraph`로 세션 목록 조회 시 필요한 연관 엔티티를 한 번에 로딩합니다.
-- `InterviewScore`에 랭킹 조회용 필드인 `jobPostingId`, `applicantEmail`, `applicantName`을 반정규화했습니다.
-- `job_posting_id, overall_score` 복합 인덱스를 추가해 공고별 점수 정렬 조회에 맞췄습니다.
-- 세션 목록의 질문 개수 조회는 세션별 count 반복 대신 `GROUP BY` 집계 쿼리로 처리합니다.
+**Problem**
 
-**검증**
-- 세션 조회 쿼리 수를 22회에서 1회로 줄이는 시나리오를 테스트로 검증했습니다.
-- 랭킹 조회는 조인 기반 조회 대신 단일 테이블 조회 구조로 단순화했습니다.
+- 세션 목록의 `JobPosting`·`Resume` 연관 → N+1
+- 랭킹마다 다중 조인 → 데이터 증가 시 병목
+
+</td>
+<td width="33%" valign="top">
+
+**Solution**
+
+- `@EntityGraph`로 연관 일괄 로딩
+- `InterviewScore` 반정규화 (`jobPostingId`, `applicantEmail`, `applicantName`)
+- `(job_posting_id, overall_score)` 복합 인덱스
+- 질문 개수 → `GROUP BY` 집계
+
+</td>
+<td width="33%" valign="top">
+
+**Validation**
+
+- 세션 조회 쿼리 **22 → 1**
+- 랭킹 = 단일 테이블 정렬 조회
+
+</td>
+</tr>
+</table>
 
 ### 4. JWT + Redis 인증 보안
 
-**문제**
-- JWT는 Stateless 특성상 로그아웃 이후에도 토큰 만료 전까지 재사용될 수 있습니다.
-- Refresh Token 탈취 시 Access Token을 반복 발급받을 위험이 있습니다.
+<table>
+<tr>
+<td width="33%" valign="top">
 
-**해결**
-- 로그아웃 시 Access Token을 Redis blacklist에 저장하고, 인증 필터에서 재사용을 차단합니다.
-- blacklist TTL은 Access Token의 남은 만료 시간으로 설정해 자동 정리됩니다.
-- Refresh Token Rotation을 적용해 재발급 시 기존 Refresh Token을 폐기합니다.
+**Problem**
 
-**검증**
-- 로그아웃 후 Access Token 재사용 차단, Refresh Token Rotation, Redis TTL 자동 정리 시나리오를 테스트로 검증했습니다.
+- 로그아웃 후에도 Access Token 만료 전까지 재사용 가능
+- Refresh Token 탈취 시 Access 반복 발급 위험
+
+</td>
+<td width="33%" valign="top">
+
+**Solution**
+
+- 로그아웃 → Redis Access Token blacklist
+- blacklist TTL = Access 남은 만료 시간
+- Refresh Token Rotation (재발급 시 기존 폐기)
+
+</td>
+<td width="33%" valign="top">
+
+**Validation**
+
+- 로그아웃 후 재사용 차단
+- Rotation · Redis TTL 자동 정리 시나리오 테스트
+
+</td>
+</tr>
+</table>
 
 ---
 
-## 주요 기능
+## Features
 
-| 영역 | 기능 |
-|------|------|
-| **인증** | 이메일 기반 회원가입·로그인, JWT Access/Refresh Token, Redis 기반 토큰 관리 |
-| **이력서** | 지원자 이력서 CRUD, AI 맞춤 질문 생성 |
-| **채용공고** | 기업 채용공고 CRUD, AI 인재상 맞춤 질문 생성 |
-| **면접** | 세션 시작, 답변 제출, 이어하기 조회, 비동기 AI 자동 채점 |
-| **평가** | 점수·정성 피드백 조회, 공고별 Standard Competition Ranking |
+| Area | Capability |
+|:---|:---|
+| **Auth** | 이메일 회원가입·로그인 · JWT Access/Refresh · Redis 토큰 관리 |
+| **Resume** | 지원자 이력서 CRUD · AI 맞춤 질문 |
+| **Job Posting** | 기업 채용공고 CRUD · AI 인재상 질문 |
+| **Interview** | 세션 시작 · 답변 · 이어하기 · **비동기 AI 채점** |
+| **Ranking** | 점수·피드백 · Standard Competition Ranking |
 
-**사용자 역할**
-
-| 역할 | 값 | 설명 |
-|------|-----|------|
-| 지원자 | `APPLICANT` | 이력서 작성, AI 면접 응시 |
-| 기업 | `COMPANY` | 채용공고 등록, 지원자 랭킹 조회 |
+| Role | Value | |
+|:---|:---|:---|
+| 지원자 | `APPLICANT` | 이력서 · AI 면접 |
+| 기업 | `COMPANY` | 공고 · 랭킹 |
 
 ---
 
-## 기술 스택
+## Tech Stack
 
-| 구분 | 기술 |
-|------|------|
-| 언어 | Java 17 |
-| 프레임워크 | Spring Boot 3.5.6 |
-| 빌드 | Gradle 8.14.3 (Wrapper 포함) |
+| | |
+|:---|:---|
+| Language | Java 17 |
+| Framework | Spring Boot 3.5.6 |
+| Build | Gradle 8.14.3 (Wrapper) |
 | ORM | Spring Data JPA (Hibernate) |
-| DB | MySQL 8 (개발/운영), H2 (테스트) |
-| 캐시 | Redis (Refresh Token, Access Token Blacklist) |
-| 보안 | Spring Security, JWT (jjwt 0.12.3), BCrypt |
+| DB | MySQL 8 (dev/prod) · H2 (test) |
+| Cache | Redis — Refresh Token · Access Blacklist |
+| Security | Spring Security · JWT (jjwt 0.12.3) · BCrypt |
 | AI | AWS Bedrock — Claude 3 Haiku |
-| API 문서 | SpringDoc OpenAPI 2.8.9 |
-| 유틸 | Lombok, spring-dotenv 4.0.0, Bean Validation |
+| API Docs | SpringDoc OpenAPI 2.8.9 |
+| Utils | Lombok · spring-dotenv · Bean Validation |
 
-> Docker 구성은 포함되어 있지 않습니다. 로컬에서 MySQL·Redis를 직접 실행해야 합니다.
+> Docker 미포함 — 로컬에서 MySQL · Redis를 직접 실행합니다.
 
 ---
 
-## 프로젝트 구조
+## Architecture
+
+```mermaid
+flowchart LR
+  C[Client] --> F[JWT Filter]
+  F --> CTL[Controller]
+  CTL --> SVC[Service]
+  SVC --> REPO[Repository]
+  REPO --> DB[(MySQL)]
+
+  AUTH[Auth Service] --> RT[(Redis Refresh)]
+  AUTH --> BL[(Redis Blacklist)]
+
+  INT[Interview Service] --> ASYNC["@Async Scoring"]
+  ASYNC --> BR[AWS Bedrock]
+  BR --> SCORE[InterviewScore]
+  SCORE --> ST[SCORED / SCORING_FAILED]
+```
+
+```text
+Client → Security Filter → Controller → Service → Repository → MySQL
+
+Interview
+  → 답변 저장 + status = SCORING
+  → @Async InterviewScoringService
+  → Bedrock → InterviewScore
+  → SCORED | SCORING_FAILED
+```
+
+---
+
+## Project Structure
 
 ```text
 hiresense-backend-dev/
 ├── build.gradle
-├── settings.gradle
 ├── gradlew / gradlew.bat
 └── src/
-    ├── main/
-    │   ├── java/com/hiresense/
-    │   │   ├── HiresenseBackendApplication.java
-    │   │   ├── ai/              # AWS Bedrock (질문 생성, 채점)
-    │   │   ├── auth/            # JWT 인증, Redis 토큰 관리
-    │   │   ├── config/          # Security, Redis, Swagger, JWT Filter
-    │   │   ├── global/          # 예외 처리, BaseEntity, Async, DataInitializer
-    │   │   ├── interview/       # 면접 세션, 답변, 점수, 랭킹
-    │   │   ├── jobPosting/      # 채용공고 CRUD
-    │   │   ├── question/        # 질문 (COMMON / JOB_POSTING / RESUME)
-    │   │   ├── resume/          # 이력서 CRUD
-    │   │   └── user/            # User 엔티티, UserRole
-    │   └── resources/
-    │       ├── application.yml
-    │       ├── application-dev.yml
-    │       └── application-prod.yml
-    └── test/
-        ├── java/com/hiresense/
-        │   ├── HiresenseBackendApplicationTests.java
-        │   ├── interview/domain/
-        │   └── performance/     # 성능·보안 검증 테스트
-        └── resources/application-test.yml
+    ├── main/java/com/hiresense/
+    │   ├── ai/           # Bedrock — 질문 생성 · 채점
+    │   ├── auth/         # JWT · Redis 토큰
+    │   ├── config/       # Security · Redis · Swagger · Filter
+    │   ├── global/       # 예외 · BaseEntity · Async · Seed
+    │   ├── interview/    # 세션 · 답변 · 점수 · 랭킹
+    │   ├── jobPosting/   # 채용공고
+    │   ├── question/     # COMMON / JOB_POSTING / RESUME
+    │   ├── resume/       # 이력서
+    │   └── user/         # User · UserRole
+    ├── main/resources/   # application.yml · -dev · -prod
+    └── test/             # 단위 · 성능 · 보안 테스트
 ```
 
-도메인별 패키지 패턴: `controller` → `service` → `repository` → `domain` + `dto/request|response`
+패키지 패턴: `controller` → `service` → `repository` → `domain` + `dto`
 
 ---
 
-## 아키텍처
+## Domain Flow
 
-```text
-Client
-  → Spring Security JWT Filter
-  → Controller
-  → Service
-  → Repository
-  → MySQL
+### Interview status
 
-Auth Service
-  → Redis Refresh Token
-  → Redis Access Token Blacklist
-
-Interview Service
-  → Save answer and set session status to SCORING
-  → @Async InterviewScoringService
-  → AWS Bedrock
-  → Save InterviewScore
-  → Set session status to SCORED or SCORING_FAILED
+```mermaid
+stateDiagram-v2
+  [*] --> IN_PROGRESS
+  IN_PROGRESS --> COMPLETED: answer submitted
+  COMPLETED --> SCORING
+  SCORING --> SCORED: success
+  SCORING --> SCORING_FAILED: Bedrock / parse error
 ```
 
----
+### Question types
 
-## 도메인 흐름
-
-### 면접 세션 상태
-
-```text
-IN_PROGRESS
-  → answer submitted
-  → COMPLETED
-  → SCORING
-  → SCORED
-
-SCORING
-  → Bedrock / API / parsing error
-  → SCORING_FAILED
-```
-
-### 질문 유형 (`QuestionType`)
-
-| 유형 | 설명 |
-|------|------|
-| `COMMON` | 공통 면접 질문 (dev 프로필 시작 시 6개 자동 시드) |
-| `JOB_POSTING` | 채용공고 인재상 기반 AI 생성 질문 |
-| `RESUME` | 이력서 기반 AI 생성 질문 |
+| Type | Description |
+|:---|:---|
+| `COMMON` | 공통 질문 (dev 기동 시 6개 시드) |
+| `JOB_POSTING` | 인재상 기반 AI 생성 |
+| `RESUME` | 이력서 기반 AI 생성 |
 
 ---
 
-## API 명세
+## API
 
-기본 URL: `http://localhost:8000`
+Base: `http://localhost:8000` · Swagger: `/swagger-ui/index.html`
 
-Swagger UI: `http://localhost:8000/swagger-ui/index.html`
+> `/interview`만 `/api/v1` prefix 없음
 
-> 면접 API(`/interview`)만 `/api/v1` prefix가 없습니다.
+### Auth — `/api/auth`
 
-### 인증 — `/api/auth`
+| Method | Path | Auth | |
+|:---|:---|:---|:---|
+| `POST` | `/api/auth/signup` | Public | `APPLICANT` \| `COMPANY` |
+| `POST` | `/api/auth/login` | Public | |
+| `POST` | `/api/auth/refresh` | Public | Rotation |
+| `POST` | `/api/auth/logout` | Required | Blacklist |
 
-| Method | Path | 인증 | 설명 |
-|--------|------|------|------|
-| `POST` | `/api/auth/signup` | 공개 | 회원가입 (`role`: `APPLICANT` \| `COMPANY`) |
-| `POST` | `/api/auth/login` | 공개 | 로그인 |
-| `POST` | `/api/auth/refresh` | 공개 | Refresh Token Rotation |
-| `POST` | `/api/auth/logout` | 필요 | Access Token Redis blacklist 등록 |
+### Resume — `/api/v1/resumes`
 
-### 이력서 — `/api/v1/resumes`
+| Method | Path | Auth |
+|:---|:---|:---|
+| `POST` | `/api/v1/resumes` | Required |
+| `PATCH` | `/api/v1/resumes/{id}` | Required |
+| `GET` | `/api/v1/resumes` · `/{id}` · `/email/{email}` | Required |
+| `DELETE` | `/api/v1/resumes/{id}` | Required |
+| `GET` | `/api/v1/resumes/{id}/questions` | Required · AI |
 
-| Method | Path | 인증 | 설명 |
-|--------|------|------|------|
-| `POST` | `/api/v1/resumes` | 필요 | 이력서 생성 |
-| `PATCH` | `/api/v1/resumes/{id}` | 필요 | 이력서 수정 |
-| `GET` | `/api/v1/resumes` | 필요 | 이력서 목록 |
-| `GET` | `/api/v1/resumes/{id}` | 필요 | 이력서 상세 |
-| `GET` | `/api/v1/resumes/email/{email}` | 필요 | 이메일로 이력서 조회 |
-| `DELETE` | `/api/v1/resumes/{id}` | 필요 | 이력서 삭제 |
-| `GET` | `/api/v1/resumes/{id}/questions` | 필요 | AI 이력서 맞춤 질문 |
+### Job Posting — `/api/v1/job-postings`
 
-### 채용공고 — `/api/v1/job-postings`
+| Method | Path | Auth |
+|:---|:---|:---|
+| `POST` | `/api/v1/job-postings` | Company |
+| `GET` | `/api/v1/job-postings` · `/{id}` | **Public** |
+| `PATCH` / `DELETE` | `/api/v1/job-postings/{id}` | Required |
+| `GET` | `/api/v1/job-postings/my` | Required |
+| `GET` | `/api/v1/job-postings/{id}/questions` | Required · AI |
 
-| Method | Path | 인증 | 설명 |
-|--------|------|------|------|
-| `POST` | `/api/v1/job-postings` | 필요 (기업) | 채용공고 생성 |
-| `GET` | `/api/v1/job-postings` | 공개 | 채용공고 목록 |
-| `GET` | `/api/v1/job-postings/{id}` | 공개 | 채용공고 상세 |
-| `PATCH` | `/api/v1/job-postings/{id}` | 필요 | 채용공고 수정 |
-| `DELETE` | `/api/v1/job-postings/{id}` | 필요 | 채용공고 삭제 |
-| `GET` | `/api/v1/job-postings/my` | 필요 | 내 채용공고 목록 |
-| `GET` | `/api/v1/job-postings/{id}/questions` | 필요 | AI 인재상 맞춤 질문 |
+### Question — `/api/v1/questions`
 
-### 질문 — `/api/v1/questions`
+| Method | Path |
+|:---|:---|
+| `GET` | `/type/{type}` · `/job-posting/{id}` · `/resume/{id}` |
 
-| Method | Path | 인증 | 설명 |
-|--------|------|------|------|
-| `GET` | `/api/v1/questions/type/{type}` | 필요 | 유형별 질문 (`COMMON` \| `JOB_POSTING` \| `RESUME`) |
-| `GET` | `/api/v1/questions/job-posting/{jobPostingId}` | 필요 | 공고별 질문 |
-| `GET` | `/api/v1/questions/resume/{resumeId}` | 필요 | 이력서별 질문 |
+### Interview — `/interview`
 
-### 면접 — `/interview`
+| Method | Path | |
+|:---|:---|:---|
+| `POST` | `/interview/start` · `/answer` | `/answer` → 비동기 채점 |
+| `GET` | `/score` · `/session/{id}` · `/answers` · `/sessions` | |
+| `DELETE` | `/interview/session/{sessionId}` | |
 
-| Method | Path | 인증 | 설명 |
-|--------|------|------|------|
-| `POST` | `/interview/start` | 필요 | 면접 세션 시작 |
-| `POST` | `/interview/answer` | 필요 | 답변 제출 (비동기 채점 트리거) |
-| `GET` | `/interview/score?sessionId=` | 필요 | 채점 결과 조회 |
-| `GET` | `/interview/session/{sessionId}` | 필요 | 세션 상세 |
-| `GET` | `/interview/session/{sessionId}/answers` | 필요 | 세션 답변 목록 |
-| `GET` | `/interview/sessions` | 필요 | 세션 목록 (`applicantEmail` 또는 `jobPostingId`) |
-| `DELETE` | `/interview/session/{sessionId}` | 필요 | 세션 삭제 |
+### Ranking — `/api/rankings`
 
-### 랭킹 — `/api/rankings`
-
-| Method | Path | 인증 | 설명 |
-|--------|------|------|------|
-| `GET` | `/api/rankings/{jobId}` | 필요 | 공고별 Standard Competition Ranking |
+| Method | Path |
+|:---|:---|
+| `GET` | `/api/rankings/{jobId}` |
 
 ---
 
-## 로컬 실행
+## Local Run
 
-### 사전 요구사항
+### Requirements
 
-| 항목 | 버전/설명 |
-|------|-----------|
+| | |
+|:---|:---|
 | Java | 17 |
-| MySQL | 8.x (`hiresense` DB, 없으면 자동 생성) |
-| Redis | localhost:6379 |
-| AWS (선택) | Bedrock 사용 시 credential 및 권한 필요 |
+| MySQL | 8.x · DB `hiresense` (없으면 자동 생성) |
+| Redis | `localhost:6379` |
+| AWS | Bedrock 사용 시 credential 필요 |
 
-### 1. MySQL·Redis 실행
-
-```bash
-# MySQL — DB 이름: hiresense (application-dev.yml에서 자동 생성)
-# Redis — 기본 포트 6379
-```
-
-### 2. 환경 변수 설정
-
-프로젝트 루트에 `.env` 파일을 생성하거나 셸 환경 변수로 설정합니다. (`spring-dotenv`가 `.env`를 자동 로드합니다.)
+### Environment
 
 ```bash
-# .env 예시
 SPRING_PROFILES_ACTIVE=dev
 DB_PASSWORD=your-local-db-password
 JWT_SECRET=your-256-bit-secret-key-here
 CORS_ALLOWED_ORIGINS=http://localhost:3000,http://localhost:5173
 ```
 
-로컬 오버라이드가 필요하면 `src/main/resources/application-local.properties`를 추가할 수 있습니다. (`.gitignore` 대상)
+`.env`는 `spring-dotenv`로 로드됩니다. 로컬 오버라이드: `application-local.properties` (gitignore)
 
-### 3. 서버 실행
-
-**Windows (PowerShell)**
+### Run
 
 ```powershell
-cd hiresense-backend-dev
 .\gradlew.bat bootRun
 ```
 
-**macOS / Linux**
-
 ```bash
-cd hiresense-backend-dev
 ./gradlew bootRun
 ```
 
-서버가 시작되면 `http://localhost:8000` 에서 API를 사용할 수 있습니다.
+→ `http://localhost:8000`
 
-### 4. AWS Bedrock (AI 기능)
+### Bedrock
 
-- `dev` 프로필 기본값: `bedrock.enabled=true`
-- 인증: `DefaultCredentialsProvider` (AWS CLI 프로필, 환경 변수, IAM Role 등)
-- 모델: `anthropic.claude-3-haiku-20240307-v1:0` (리전: `us-east-1`)
-
-Bedrock 없이 서버만 실행하려면 `application-local.properties`에 `bedrock.enabled=false`를 설정하세요. (질문 생성·채점 API는 실패할 수 있습니다.)
+- `dev` 기본: `bedrock.enabled=true`
+- Model: `anthropic.claude-3-haiku-20240307-v1:0` · `us-east-1`
+- 비활성: `application-local.properties`에 `bedrock.enabled=false`
 
 ---
 
-## 환경 변수
+## Environment
 
-### dev 프로필 (로컬 개발)
+### `dev`
 
-| 변수 | 필수 | 기본값 | 설명 |
-|------|------|--------|------|
-| `SPRING_PROFILES_ACTIVE` | - | `dev` | 활성 프로필 |
-| `DB_PASSWORD` | ✅ | - | MySQL root 비밀번호 |
-| `JWT_SECRET` | ✅ | - | JWT 서명 키 (256-bit 권장) |
-| `CORS_ALLOWED_ORIGINS` | - | `http://localhost:3000,http://localhost:5173` | 허용 Origin |
+| Variable | Required | Default |
+|:---|:---|:---|
+| `DB_PASSWORD` | Yes | — |
+| `JWT_SECRET` | Yes | — |
+| `CORS_ALLOWED_ORIGINS` | No | `localhost:3000,5173` |
+| `SPRING_PROFILES_ACTIVE` | No | `dev` |
 
-### prod 프로필 (운영)
+### `prod`
 
-| 변수 | 필수 | 기본값 | 설명 |
-|------|------|--------|------|
-| `SPRING_PROFILES_ACTIVE` | ✅ | - | `prod` |
-| `DB_URL` | ✅ | - | JDBC URL |
-| `DB_USERNAME` | ✅ | - | DB 사용자 |
-| `DB_PASSWORD` | ✅ | - | DB 비밀번호 |
-| `REDIS_HOST` | ✅ | - | Redis 호스트 |
-| `REDIS_PORT` | - | `6379` | Redis 포트 |
-| `REDIS_PASSWORD` | - | - | Redis 비밀번호 |
-| `JWT_SECRET` | ✅ | - | JWT 서명 키 |
-| `CORS_ALLOWED_ORIGINS` | ✅ | - | 허용 Origin |
-| `SERVER_PORT` | - | `8000` | 서버 포트 |
-| `BEDROCK_ENABLED` | - | `true` | Bedrock 활성화 |
-| `BEDROCK_MODEL_ID` | - | Claude 3 Haiku | Bedrock 모델 ID |
-| `BEDROCK_REGION` | - | `us-east-1` | Bedrock 리전 |
+| Variable | Required | Default |
+|:---|:---|:---|
+| `SPRING_PROFILES_ACTIVE` | Yes | `prod` |
+| `DB_URL` · `DB_USERNAME` · `DB_PASSWORD` | Yes | — |
+| `REDIS_HOST` | Yes | — |
+| `REDIS_PORT` / `REDIS_PASSWORD` | No | `6379` / — |
+| `JWT_SECRET` · `CORS_ALLOWED_ORIGINS` | Yes | — |
+| `SERVER_PORT` | No | `8000` |
+| `BEDROCK_*` | No | Haiku · `us-east-1` |
 
-### JWT 설정 (`application.yml`)
-
-| 항목 | 값 |
-|------|-----|
-| Access Token 만료 | 1시간 (3,600,000ms) |
-| Refresh Token 만료 | 7일 (604,800,000ms) |
+**JWT:** Access 1h · Refresh 7d
 
 ---
 
-## 테스트
+## Tests
 
-테스트는 `test` 프로필과 H2 in-memory DB로 독립 실행됩니다.
+`test` 프로필 · H2 in-memory
+
+```powershell
+.\gradlew.bat test
+```
 
 ```bash
-# Windows
-.\gradlew.bat test
-
-# macOS / Linux
 ./gradlew test
 ```
 
-| 테스트 | 검증 내용 |
-|--------|-----------|
-| `HiresenseBackendApplicationTests` | Spring 컨텍스트 로드 |
-| `InterviewSessionStatusTest` | 면접 상태 전이 |
-| `AsyncScoringPerformanceTest` | 동기 vs 비동기 채점 응답 시간 |
-| `JwtSecurityTest` | blacklist, Refresh Rotation, TTL |
-| `NPlus1OptimizationTest` | EntityGraph 쿼리 최적화 (22→1) |
-| `RankingPerformanceTest` | 반정규화 랭킹 조회 |
-| `TransactionConsistencyTest` | Unique 제약, 50명 채점 정합성 |
+| Test | Focus |
+|:---|:---|
+| `AsyncScoringPerformanceTest` | 동기 vs 비동기 응답 |
+| `InterviewSessionStatusTest` | 상태 전이 |
+| `NPlus1OptimizationTest` | 22 → 1 쿼리 |
+| `RankingPerformanceTest` | 반정규화 랭킹 |
+| `TransactionConsistencyTest` | Unique · 50명 정합성 |
+| `JwtSecurityTest` | Blacklist · Rotation · TTL |
 
 ---
 
-## 운영 배포
+## Production
 
-`prod` 프로필은 환경 변수 기반 설정을 사용하며, `ddl-auto=validate`로 스키마 자동 변경을 막습니다.
+`ddl-auto=validate` — 스키마 자동 변경 없음
 
 ```bash
 export SPRING_PROFILES_ACTIVE=prod
-export DB_URL=jdbc:mysql://your-host:3306/hiresense?serverTimezone=Asia/Seoul&characterEncoding=UTF-8
-export DB_USERNAME=your-username
-export DB_PASSWORD=your-password
-export REDIS_HOST=your-redis-host
-export REDIS_PORT=6379
-export JWT_SECRET=your-production-secret
-export CORS_ALLOWED_ORIGINS=https://your-frontend-domain.com
+# DB_* REDIS_* JWT_SECRET CORS_ALLOWED_ORIGINS ...
 
 ./gradlew bootJar
 java -jar build/libs/hiresense-0.0.1-SNAPSHOT.jar
@@ -421,10 +454,15 @@ java -jar build/libs/hiresense-0.0.1-SNAPSHOT.jar
 
 ---
 
-## 관련 프로젝트
+## Related
 
-| 프로젝트 | 경로 | 설명 |
-|----------|------|------|
-| Hiresense Mobile | [`../hiresense-mobile-dev`](../hiresense-mobile-dev) | Expo 기반 모바일 클라이언트 |
+| | |
+|:---|:---|
+| [Hiresense (root)](../README.md) | 전체 아키텍처 · Quick Start |
+| [Hiresense Mobile](../hiresense-mobile-dev/README.md) | Expo 클라이언트 |
 
-모바일 앱 연동 시 CORS에 Expo 개발 서버 Origin을 추가하거나, 네이티브 앱은 `EXPO_PUBLIC_API_URL`로 백엔드 주소를 직접 지정합니다.
+<div align="center">
+
+**Hiresense Backend** — Consistency · Async Scoring · Ranking · Secure JWT
+
+</div>
