@@ -3,6 +3,7 @@
  */
 export type RootStackParamList = {
   index: undefined;
+  profile: undefined;
   login: undefined;
   signup: undefined;
   resume: { edit?: string; mode?: string; resumeId?: string; applicantEmail?: string } | undefined;

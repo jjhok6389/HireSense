@@ -12,7 +12,8 @@ import {
   TextInput, TouchableOpacity,
   View,
 } from 'react-native';
-import styles from '../components/ResumeApp/ResumeApp.styles';
+import { StepIndicator } from '@/components/common';
+import { useWizardStyles } from '@/hooks/use-wizard-styles';
 import { resumeApi } from '../services/api';
 import { handleApiError } from '../utils/errorHandler';
 import { logger } from '../utils/logger';
@@ -44,6 +45,7 @@ interface Step { id: string; label: string; icon: string; requiredFields: string
 interface Option { value: string; label: string; }
 
 export default function ResumeScreen(): React.JSX.Element {
+  const styles = useWizardStyles();
   const router = useRouter();
   const params = useLocalSearchParams();
   const [currentStep, setCurrentStep] = useState<number>(0);
@@ -360,26 +362,11 @@ export default function ResumeScreen(): React.JSX.Element {
           </TouchableOpacity>
         </View>
         
-        <View style={styles.progressContainer}><View style={styles.progressBar}><View style={[styles.progressFill, { width: `${getProgress()}%` }]} /></View></View>
-
-        <View style={styles.stepIndicator}>
-          {steps.map((step, index) => {
-            const isActive = index === currentStep; const isCompleted = index < currentStep;
-            return (
-              <View key={step.id} style={styles.stepItem}>
-                <View style={[styles.stepCircle, isActive && styles.stepCircleActive, isCompleted && styles.stepCircleCompleted]}>
-                  <Text style={[styles.stepIcon, (isActive || isCompleted) && styles.stepIconActive]}>{isCompleted ? '✓' : step.icon}</Text>
-                </View>
-                <Text style={[styles.stepLabel, isActive && styles.stepLabelActive]}>{step.label}</Text>
-                {index < steps.length - 1 && <View style={[styles.stepLine, isCompleted && styles.stepLineCompleted]} />}
-              </View>
-            );
-          })}
-        </View>
+        <StepIndicator steps={steps} currentStep={currentStep} />
 
         <ScrollView ref={scrollViewRef} style={styles.content} showsVerticalScrollIndicator={false}>
           <View style={styles.card}>
-            <View style={styles.cardHeader}><Text style={styles.cardIcon}>{steps[currentStep].icon}</Text><Text style={styles.cardTitle}>{steps[currentStep].label}</Text></View>
+            <View style={styles.cardHeader}><Text style={styles.cardTitle}>{steps[currentStep].label}</Text></View>
             <View style={styles.cardContent}>{renderStepContent()}</View>
           </View>
         </ScrollView>

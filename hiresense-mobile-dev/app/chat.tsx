@@ -3,74 +3,19 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
     ActivityIndicator,
     KeyboardAvoidingView, Platform,
-    SafeAreaView, ScrollView,
+    ScrollView,
     StyleSheet,
-    Text, TextInput, TouchableOpacity,
     View
 } from 'react-native';
+import { ChatBubble, ChatInputBar } from '@/components/common';
+import { useTheme } from '@/hooks/use-theme';
 
 import { interviewApi } from '../services/api';
 import { handleApiError } from '../utils/errorHandler';
 import { logger } from '../utils/logger';
-
-// ★ (새로 추가) 채점 결과를 표시할 컴포넌트
-interface ScoreReport {
-    overallScore: number | string; // BigDecimal이 문자열로 올 수 있음
-    overallComment: string;
-    strengths: string;
-    weaknesses: string;
-    idealCandidateFit: number;
-    jobDescriptionFit: number;
-}
-
-const ScoreDisplay = ({ scoreReport }: { scoreReport: ScoreReport }) => {
-    // overallScore를 숫자로 변환 (BigDecimal이 문자열로 올 수 있음)
-    const overallScore = typeof scoreReport.overallScore === 'number'
-        ? scoreReport.overallScore
-        : parseFloat(String(scoreReport.overallScore || 0));
-
-    return (
-        <View style={styles.scoreContainer}>
-            <Text style={styles.scoreTitle}>면접 채점 결과</Text>
-
-            <View style={styles.scoreItem}>
-                <Text style={styles.scoreLabel}>종합 점수:</Text>
-                <Text style={[styles.scoreValue, styles.overallScore]}>
-                    {isNaN(overallScore) ? '0' : Math.round(overallScore)} / 100
-                </Text>
-            </View>
-
-            <View style={styles.scoreItem}>
-                <Text style={styles.scoreLabel}>종합 코멘트:</Text>
-                <Text style={styles.scoreComment}>{scoreReport.overallComment}</Text>
-            </View>
-
-            <View style={styles.scoreItem}>
-                <Text style={styles.scoreLabel}>인재상 적합도:</Text>
-                <Text style={styles.scoreValue}>{scoreReport.idealCandidateFit} / 5</Text>
-            </View>
-
-            <View style={styles.scoreItem}>
-                <Text style={styles.scoreLabel}>직무 적합도:</Text>
-                <Text style={styles.scoreValue}>{scoreReport.jobDescriptionFit} / 5</Text>
-            </View>
-
-            <View style={styles.scoreItem}>
-                <Text style={styles.scoreLabel}>주요 강점:</Text>
-                <Text style={styles.scoreComment}>{scoreReport.strengths}</Text>
-            </View>
-
-            <View style={styles.scoreItem}>
-                <Text style={styles.scoreLabel}>보완할 점:</Text>
-                <Text style={styles.scoreComment}>{scoreReport.weaknesses}</Text>
-            </View>
-        </View>
-    );
-};
-
-
 export default function ChatScreen() {
-    const { name, jobId, email } = useLocalSearchParams<{ name: string, jobId: string, email?: string }>(); // resume 화면에서 전달받은 이름
+    const { colors } = useTheme();
+    const { name, jobId, email } = useLocalSearchParams<{ name: string, jobId: string, email?: string }>();
 
     // --- 2. 상태(State) 관리 ---
     const [message, setMessage] = useState(''); // 입력창의 현재 메시지
@@ -80,7 +25,6 @@ export default function ChatScreen() {
     const [interviewActive, setInterviewActive] = useState(false); // 면접이 진행 중인지
 
     // ★ (새로 추가) 점수 관련 상태
-    const [scoreReport, setScoreReport] = useState<ScoreReport | null>(null); // 채점 결과 JSON
     const [isFetchingScore, setIsFetchingScore] = useState(false); // 점수 로딩 중
 
     const scrollViewRef = useRef<ScrollView>(null); // 스크롤뷰를 제어하기 위한 Ref
@@ -227,186 +171,58 @@ export default function ChatScreen() {
     };
 
     return (
-        <SafeAreaView style={styles.container}>
+        <View style={[styles.container, { backgroundColor: colors.background }]}>
             <KeyboardAvoidingView
                 style={{ flex: 1 }}
                 behavior={Platform.OS === "ios" ? "padding" : "height"}
                 keyboardVerticalOffset={100}
             >
-                {/* --- 7. 대화 내용 표시 --- */}
                 <ScrollView
                     style={styles.chatContainer}
                     ref={scrollViewRef}
                     onContentSizeChange={scrollToBottom}
+                    contentContainerStyle={styles.chatContent}
                 >
                     {chatHistory.map((chat) => (
-                        <View
-                            key={chat.key} // key를 index 대신 고유값으로 변경
-                            style={[
-                                styles.messageBubble,
-                                chat.sender === 'user' ? styles.userMessage : styles.aiMessage
-                            ]}
-                        >
-                            <Text style={styles.messageText}>{chat.text}</Text>
-                        </View>
+                        <ChatBubble
+                            key={chat.key}
+                            sender={chat.sender === 'user' ? 'user' : 'ai'}
+                            text={chat.text}
+                        />
                     ))}
 
-                    {/* 로딩 중일 때 인디케이터 표시 (AI 답변 + 점수 확인) */}
                     {(isLoading || isFetchingScore) && (
                         <View style={styles.loadingContainer}>
-                            <ActivityIndicator size="small" color="#555" />
+                            <ActivityIndicator size="small" color={colors.primary} />
                         </View>
                     )}
-
-                    {/* chat 화면에서는 점수 표시하지 않음 (내 면접 목록에서 확인) */}
-
                 </ScrollView>
 
-                {/* --- 8. 메시지 입력 공간 --- */}
-                <View style={styles.inputContainer}>
-                    <TextInput
-                        style={styles.input}
-                        value={message}
-                        onChangeText={setMessage}
-                        placeholder={interviewActive ? "답변 입력..." : "면접이 종료되었습니다."}
-                        placeholderTextColor="#999"
-                        editable={!isLoading && interviewActive}
-                    />
-                    <TouchableOpacity
-                        style={[
-                            styles.sendButton,
-                            (isLoading || !interviewActive) && styles.sendButtonDisabled
-                        ]}
-                        onPress={handleSend}
-                        disabled={isLoading || !interviewActive}
-                    >
-                        <Text style={styles.sendButtonText}>전송</Text>
-                    </TouchableOpacity>
-                </View>
+                <ChatInputBar
+                    value={message}
+                    onChangeText={setMessage}
+                    onSend={handleSend}
+                    disabled={isLoading || !interviewActive}
+                    placeholder={interviewActive ? '답변을 입력하세요...' : '면접이 종료되었습니다.'}
+                />
             </KeyboardAvoidingView>
-        </SafeAreaView>
+        </View>
     );
 }
 
-// --- 9. 스타일시트 ---
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#f5f5ff',
     },
     chatContainer: {
         flex: 1,
-        padding: 10,
     },
-    messageBubble: {
-        maxWidth: '80%',
+    chatContent: {
         padding: 12,
-        borderRadius: 18,
-        marginVertical: 5,
-    },
-    userMessage: {
-        backgroundColor: '#DCF8C6', // 연한 초록
-        alignSelf: 'flex-end',
-        borderBottomRightRadius: 4,
-    },
-    aiMessage: {
-        backgroundColor: '#FFFFFF', // 흰색
-        alignSelf: 'flex-start',
-        borderBottomLeftRadius: 4,
-        borderColor: '#e0e0e0',
-        borderWidth: 1,
-    },
-    messageText: {
-        fontSize: 16,
-        color: '#333',
+        paddingBottom: 8,
     },
     loadingContainer: {
         alignSelf: 'flex-start',
         padding: 12,
     },
-    inputContainer: {
-        flexDirection: 'row',
-        padding: 10,
-        borderTopWidth: 1,
-        borderTopColor: '#e0e0e0',
-        backgroundColor: '#fff',
-    },
-    input: {
-        flex: 1,
-        height: 40,
-        borderWidth: 1,
-        borderColor: '#ccc',
-        borderRadius: 20,
-        paddingHorizontal: 15,
-        marginRight: 10,
-        backgroundColor: '#f9f9f9'
-    },
-    sendButton: {
-        backgroundColor: '#3b82f6',
-        borderRadius: 20,
-        paddingHorizontal: 20,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    sendButtonDisabled: {
-        backgroundColor: '#a5b4fc', // 비활성화 시 연한 파랑
-    },
-    sendButtonText: {
-        color: '#fff',
-        fontWeight: '600',
-    },
-    // ... (기존 Placeholder 스타일은 생략) ...
-
-    // ★ (새로 추가) 점수 표시 스타일
-    scoreContainer: {
-        backgroundColor: '#fff',
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: '#e0e0e0',
-        padding: 15,
-        marginVertical: 10,
-    },
-    scoreTitle: {
-        fontSize: 20,
-        fontWeight: 'bold',
-        color: '#3b82f6',
-        textAlign: 'center',
-        marginBottom: 15,
-        borderBottomWidth: 1,
-        borderBottomColor: '#eee',
-        paddingBottom: 10,
-    },
-    scoreItem: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        marginBottom: 10,
-        alignItems: 'flex-start',
-    },
-    scoreLabel: {
-        fontSize: 15,
-        fontWeight: '600',
-        color: '#555',
-        flex: 1,
-    },
-    scoreValue: {
-        fontSize: 16,
-        fontWeight: 'bold',
-        color: '#333',
-        flex: 1,
-        textAlign: 'right',
-    },
-    overallScore: {
-        color: '#d32f2f', // 강조색
-        fontSize: 18,
-    },
-    messageContainer: {
-        padding: 20,
-        alignItems: 'center',
-    },
-    scoreComment: {
-        fontSize: 15,
-        color: '#333',
-        flex: 2,
-        textAlign: 'right',
-    }
 });

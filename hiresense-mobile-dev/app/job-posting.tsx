@@ -11,7 +11,8 @@ import {
     TextInput, TouchableOpacity,
     View,
 } from 'react-native';
-import styles from '../components/ResumeApp/ResumeApp.styles';
+import { StepIndicator } from '@/components/common';
+import { useWizardStyles } from '@/hooks/use-wizard-styles';
 import { jobPostingApi } from '../services/api';
 import { handleApiError } from '../utils/errorHandler';
 import { logger } from '../utils/logger';
@@ -39,6 +40,7 @@ interface Step {
 }
 
 export default function JobPostingScreen(): React.JSX.Element {
+    const styles = useWizardStyles();
     const router = useRouter();
     const params = useLocalSearchParams<{ jobId?: string; edit?: string }>();
     const scrollViewRef = useRef<ScrollView>(null);
@@ -321,7 +323,7 @@ export default function JobPostingScreen(): React.JSX.Element {
                     </TouchableOpacity>
 
                     <View style={styles.headerCenter}>
-                        <Text style={styles.headerTitle}>💼 채용공고 작성</Text>
+                        <Text style={styles.headerTitle}>채용공고 작성</Text>
                         <Text style={styles.headerSubtitle}>
                             {currentStep + 1} / {steps.length}
                         </Text>
@@ -332,43 +334,7 @@ export default function JobPostingScreen(): React.JSX.Element {
                     </TouchableOpacity>
                 </View>
 
-                {/* 진행률 표시 */}
-                <View style={styles.progressContainer}>
-                    <View style={styles.progressBar}>
-                        <View style={[styles.progressFill, { width: `${Math.round(getProgress())}%` }]} />
-                    </View>
-                </View>
-
-                {/* 단계 인디케이터 */}
-                <View style={styles.stepIndicator}>
-                    {steps.map((step, index) => {
-                        const isActive = index === currentStep;
-                        const isCompleted = index < currentStep;
-
-                        return (
-                            <View key={step.id} style={styles.stepItem}>
-                                <View style={[
-                                    styles.stepCircle,
-                                    isActive && styles.stepCircleActive,
-                                    isCompleted && styles.stepCircleCompleted
-                                ]}>
-                                    <Text style={[
-                                        styles.stepIcon,
-                                        (isActive || isCompleted) && styles.stepIconActive
-                                    ]}>
-                                        {isCompleted ? '✓' : step.icon}
-                                    </Text>
-                                </View>
-                                <Text style={[styles.stepLabel, isActive && styles.stepLabelActive]}>
-                                    {step.label}
-                                </Text>
-                                {index < steps.length - 1 && (
-                                    <View style={[styles.stepLine, isCompleted && styles.stepLineCompleted]} />
-                                )}
-                            </View>
-                        );
-                    })}
-                </View>
+                <StepIndicator steps={steps} currentStep={currentStep} />
 
                 {/* 입력 폼 */}
                 <ScrollView
@@ -378,7 +344,6 @@ export default function JobPostingScreen(): React.JSX.Element {
                 >
                     <View style={styles.card}>
                         <View style={styles.cardHeader}>
-                            <Text style={styles.cardIcon}>{steps[currentStep].icon}</Text>
                             <Text style={styles.cardTitle}>{steps[currentStep].label}</Text>
                         </View>
                         <View style={styles.cardContent}>
